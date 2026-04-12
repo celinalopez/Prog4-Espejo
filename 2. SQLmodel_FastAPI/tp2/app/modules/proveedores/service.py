@@ -1,87 +1,59 @@
-from datetime import datetime
-
 from fastapi import HTTPException, status
+from sqlmodel import Session, select
 
-from app.modules.proveedores.schemas import (
-    ProveedorCreate,
-    ProveedorResponse,
-    ProveedorUpdate,
-)
+from app.modules.proveedores.models import Proveedor
+from app.modules.proveedores.schemas import ProveedorCreate, ProveedorUpdate
 
 
 class ProveedorService:
-    def __init__(self) -> None:
-        self._proveedores: list[ProveedorResponse] = []
-        self._next_id = 1
+    def crear(self, session: Session, payload: ProveedorCreate) -> Proveedor:
+        self._validar_reglas_negocio(payload.email_contacto, payload.calificacion, payload.estado)
 
-    # CREATE
-    def crear(self, payload: ProveedorCreate) -> ProveedorResponse:
-        self._validar_reglas_negocio(
-            payload.email_contacto, payload.calificacion, payload.estado
-        )
+        if self._existe_email(session, payload.email_contacto):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Ya existe un proveedor con ese email")
+        if self._existe_cuit(session, payload.cuit):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Ya existe un proveedor con ese CUIT")
 
-        if self._existe_email(payload.email_contacto):
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Ya existe un proveedor con ese email",
-            )
-        if self._existe_cuit(payload.cuit):
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Ya existe un proveedor con ese CUIT",
-            )
-
-        proveedor = ProveedorResponse(
-            id=self._next_id,
-            fecha_alta=datetime.utcnow(),
-            **payload.model_dump(),
-        )
-        self._proveedores.append(proveedor)
-        self._next_id += 1
+        proveedor = Proveedor.model_validate(payload)
+        session.add(proveedor)
+        session.commit()
+        session.refresh(proveedor)
         return proveedor
 
-    # LISTAR
     def listar(
         self,
+        session: Session,
         nombre: str | None = None,
         ciudad: str | None = None,
         categoria: str | None = None,
         estado: str | None = None,
         calificacion_min: int | None = None,
         calificacion_max: int | None = None,
-    ) -> list[ProveedorResponse]:
-        if (
-            calificacion_min is not None
-            and calificacion_max is not None
-            and calificacion_min > calificacion_max
-        ):
+    ) -> list[Proveedor]:
+        if calificacion_min is not None and calificacion_max is not None and calificacion_min > calificacion_max:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="calificacion_min no puede ser mayor a calificacion_max",
             )
 
-        resultado = self._proveedores
-
+        statement = select(Proveedor)
         if nombre:
-            nombre_lower = nombre.lower()
-            resultado = [p for p in resultado if nombre_lower in p.nombre.lower()]
+            statement = statement.where(Proveedor.nombre.ilike(f"%{nombre}%"))
         if ciudad:
-            ciudad_lower = ciudad.lower()
-            resultado = [p for p in resultado if p.ciudad.lower() == ciudad_lower]
+            statement = statement.where(Proveedor.ciudad.ilike(ciudad))
         if categoria:
-            resultado = [p for p in resultado if p.categoria == categoria]
+            statement = statement.where(Proveedor.categoria == categoria)
         if estado:
-            resultado = [p for p in resultado if p.estado == estado]
+            statement = statement.where(Proveedor.estado == estado)
         if calificacion_min is not None:
-            resultado = [p for p in resultado if p.calificacion >= calificacion_min]
+            statement = statement.where(Proveedor.calificacion >= calificacion_min)
         if calificacion_max is not None:
-            resultado = [p for p in resultado if p.calificacion <= calificacion_max]
+            statement = statement.where(Proveedor.calificacion <= calificacion_max)
 
-        return resultado
+        return list(session.exec(statement).all())
 
-    # GET
-    def obtener(self, proveedor_id: int) -> ProveedorResponse:
-        proveedor = self._buscar_por_id(proveedor_id)
+    def obtener(self, session: Session, proveedor_id: int) -> Proveedor:
+        proveedor = session.get(Proveedor, proveedor_id)
         if not proveedor:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -89,27 +61,21 @@ class ProveedorService:
             )
         return proveedor
 
-    # UPDATE
-    def actualizar(
-        self, proveedor_id: int, payload: ProveedorUpdate
-    ) -> ProveedorResponse:
-        proveedor = self.obtener(proveedor_id)
-
+    def actualizar(self, session: Session, proveedor_id: int, payload: ProveedorUpdate) -> Proveedor:
+        proveedor = self.obtener(session, proveedor_id)
         cambios = payload.model_dump(exclude_unset=True)
-        if (
-            "email_contacto" in cambios
-            and cambios["email_contacto"] != proveedor.email_contacto
-        ):
+
+        if "email_contacto" in cambios and cambios["email_contacto"] != proveedor.email_contacto:
             self._validar_reglas_negocio(
                 cambios["email_contacto"],
                 cambios.get("calificacion", proveedor.calificacion),
                 cambios.get("estado", proveedor.estado),
             )
-            if self._existe_email(cambios["email_contacto"]):
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="Ya existe un proveedor con ese email",
-                )
+            if self._existe_email(session, cambios["email_contacto"]):
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Ya existe un proveedor con ese email")
+
+        if "cuit" in cambios and cambios["cuit"] != proveedor.cuit and self._existe_cuit(session, cambios["cuit"]):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Ya existe un proveedor con ese CUIT")
 
         if "estado" in cambios and cambios["estado"] == "activo":
             calificacion_final = cambios.get("calificacion", proveedor.calificacion)
@@ -119,25 +85,23 @@ class ProveedorService:
                     detail="Un proveedor activo debe tener calificación mínima 3",
                 )
 
-        actualizado = proveedor.model_copy(update=cambios)
-        idx = self._proveedores.index(proveedor)
-        self._proveedores[idx] = actualizado
-        return actualizado
+        proveedor.sqlmodel_update(cambios)
+        session.add(proveedor)
+        session.commit()
+        session.refresh(proveedor)
+        return proveedor
 
-    # DELETE
-    def eliminar(self, proveedor_id: int) -> None:
-        proveedor = self.obtener(proveedor_id)
+    def eliminar(self, session: Session, proveedor_id: int) -> None:
+        proveedor = self.obtener(session, proveedor_id)
         if proveedor.estado == "activo":
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="No se puede eliminar un proveedor activo. Debe inactivarse primero.",
             )
-        self._proveedores.remove(proveedor)
+        session.delete(proveedor)
+        session.commit()
 
-    # VALIDACIONES
-    def _validar_reglas_negocio(
-        self, email: str, calificacion: int, estado: str
-    ) -> None:
+    def _validar_reglas_negocio(self, email: str, calificacion: int, estado: str) -> None:
         dominio_bloqueado = {"mailinator.com", "tempmail.com"}
         dominio_email = email.split("@")[-1].lower()
         if dominio_email in dominio_bloqueado:
@@ -152,15 +116,13 @@ class ProveedorService:
                 detail="Un proveedor activo debe tener calificación mínima 3",
             )
 
-    def _buscar_por_id(self, proveedor_id: int) -> ProveedorResponse | None:
-        return next((p for p in self._proveedores if p.id == proveedor_id), None)
+    def _existe_email(self, session: Session, email: str) -> bool:
+        statement = select(Proveedor).where(Proveedor.email_contacto == email)
+        return session.exec(statement).first() is not None
 
-    def _existe_email(self, email: str) -> bool:
-        return any(p.email_contacto.lower() == email.lower() for p in self._proveedores)
-
-    def _existe_cuit(self, cuit: str) -> bool:
-        cuit_digits = cuit.replace("-", "")
-        return any(p.cuit.replace("-", "") == cuit_digits for p in self._proveedores)
+    def _existe_cuit(self, session: Session, cuit: str) -> bool:
+        statement = select(Proveedor).where(Proveedor.cuit == cuit)
+        return session.exec(statement).first() is not None
 
 
 proveedor_service = ProveedorService()
