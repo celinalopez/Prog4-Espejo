@@ -10,7 +10,7 @@ Content-Type: application/json
   "telefono": "11-4567-8901",
   "ciudad": "Buenos Aires",
   "categoria": "insumos",
-  "calificacion": 5,
+  "calificacion": 10,
   "estado": "activo",
   "cuit": "30-71234567-8"
 }
@@ -28,7 +28,7 @@ PATCH {{baseUrl}}/proveedores/1
 Content-Type: application/json
 
 {
-  "calificacion": 5,
+  "calificacion": 10,
   "telefono": "11 5555 0000"
 }
 
@@ -54,3 +54,11 @@ Accept: application/json
 ### 7) Inactivar proveedor (paso previo a eliminación)
 PATCH {{baseUrl}}/proveedores/1
 Content-Type: application/json
+
+{
+  "estado": "inactivo"
+}
+
+### 8) Eliminar proveedor inactivo (204)
+DELETE {{baseUrl}}/proveedores/1
+Accept: application/json

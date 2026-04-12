@@ -1,11 +1,12 @@
-from sqlmodel import Field, SQLModel
+from typing import Optional
+from sqlmodel import SQLModel, Field
 
 
 class Producto(SQLModel, table=True):
-    id: int | None = Field(default=None, primary_key=True)
+    id: Optional[int] = Field(default=None, primary_key=True)
     nombre: str
-    categoria: str = Field(regex=r"^[A-Z]{3}-\d{2}$")
-    precio: float = Field(gt=0)
-    stock: int = Field(ge=0)
-    stock_minimo: int = Field(ge=0)
+    categoria: str = Field(index=True)
+    precio: float
+    stock: int
+    stock_minimo: int
     activo: bool = True

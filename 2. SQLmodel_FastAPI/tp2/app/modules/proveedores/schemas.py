@@ -1,11 +1,10 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import EmailStr, field_validator
-from sqlmodel import SQLModel, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
-class ProveedorBase(SQLModel):
+class ProveedorBase(BaseModel):
     nombre: str = Field(min_length=3, max_length=120)
     email_contacto: EmailStr
     telefono: str = Field(min_length=8, max_length=20)
@@ -20,7 +19,9 @@ class ProveedorBase(SQLModel):
     def validar_telefono(cls, value: str) -> str:
         normalizado = value.replace("-", "").replace(" ", "")
         if not normalizado.isdigit():
-            raise ValueError("El teléfono solo puede contener números, guiones o espacios")
+            raise ValueError(
+                "El teléfono solo puede contener números, guiones o espacios"
+            )
         return value
 
     @field_validator("cuit")
@@ -36,7 +37,7 @@ class ProveedorCreate(ProveedorBase):
     pass
 
 
-class ProveedorUpdate(SQLModel):
+class ProveedorUpdate(BaseModel):
     nombre: str | None = Field(default=None, min_length=3, max_length=120)
     email_contacto: EmailStr | None = None
     telefono: str | None = Field(default=None, min_length=8, max_length=20)
@@ -53,15 +54,29 @@ class ProveedorUpdate(SQLModel):
             return value
         normalizado = value.replace("-", "").replace(" ", "")
         if not normalizado.isdigit():
-            raise ValueError("El teléfono solo puede contener números, guiones o espacios")
+            raise ValueError(
+                "El teléfono solo puede contener números, guiones o espacios"
+            )
+        return value
+
+    @field_validator("cuit")
+    @classmethod
+    def validar_cuit(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        digitos = value.replace("-", "")
+        if not digitos.isdigit() or len(digitos) != 11:
+            raise ValueError("CUIT inválido. Debe contener 11 dígitos")
         return value
 
 
 class ProveedorResponse(ProveedorBase):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     fecha_alta: datetime
 
 
-class ProveedorListResponse(SQLModel):
+class ProveedorListResponse(BaseModel):
     total: int
     data: list[ProveedorResponse]
