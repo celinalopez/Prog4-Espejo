@@ -1,0 +1,30 @@
+curl -X POST http://localhost:8000/heroes \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Batman",
+    "secret_name": "Bruce Wayne",
+    "age": 35
+  }'
+
+###
+
+curl http://localhost:8000/heroes
+
+
+###
+
+
+curl http://localhost:8000/heroes/4
+
+###
+
+
+curl -X PATCH  http://localhost:8000/heroes/1 \
+  -H "Content-Type: application/json" \
+  -d '{
+    "age": 35
+  }'
+
+
+###
+curl -X DELETE http://localhost:8000/heroes/4
