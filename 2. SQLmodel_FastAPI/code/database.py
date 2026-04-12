@@ -1,6 +1,6 @@
 from sqlmodel import create_engine, SQLModel, Session
 
-DATABASE_URL = "postgresql://postgres:root@localhost:5432/mydb"
+DATABASE_URL = "postgresql://postgres:root@localhost:5432/fastapi_db"
 
 engine = create_engine(
     DATABASE_URL,
